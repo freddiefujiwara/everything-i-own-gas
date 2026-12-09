@@ -419,6 +419,12 @@ describe("generateListArticleDraft", () => {
       getFolderById: vi.fn(() => ({})),
     };
     global.Logger = { log: vi.fn() };
+    global.Utilities = {
+      DigestAlgorithm: { SHA_256: "SHA_256" },
+      Charset: { UTF_8: "UTF_8" },
+      computeDigest: vi.fn(() => [1, 2, 3]),
+      base64Encode: vi.fn(() => "hash-value"),
+    };
   });
 
   it("creates the dummy doc on first run and stores its ID", () => {
@@ -475,6 +481,16 @@ describe("generateListArticleDraft", () => {
     expect(mockFile.setName).not.toHaveBeenCalled();
   });
 
+  it("skips the rewrite when the content hash is unchanged", () => {
+    mockProperties.getProperty.mockImplementation((name) =>
+      name === "LIST_ARTICLE_CONTENT_HASH" ? "hash-value" : "existing-id"
+    );
+    const url = generateListArticleDraft();
+    expect(mockBody.clear).not.toHaveBeenCalled();
+    expect(mockDoc.saveAndClose).not.toHaveBeenCalled();
+    expect(url).toBe("https://docs.example/doc-id");
+  });
+
   it("restores the published file name when the save reverts it", () => {
     mockProperties.getProperty.mockReturnValue("existing-id");
     mockFile.getName
@@ -486,12 +502,13 @@ describe("generateListArticleDraft", () => {
 });
 
 describe("setupListArticleTrigger", () => {
-  it("deletes only the generator's existing triggers, then creates exactly one 6-hour trigger", () => {
+  it("deletes only the generator's existing triggers, then creates exactly one daily trigger", () => {
     const ownTrigger = { getHandlerFunction: () => "generateListArticleDraft" };
     const otherTrigger = { getHandlerFunction: () => "crawlRoom" };
     const builder = {
       timeBased: vi.fn(() => builder),
-      everyHours: vi.fn(() => builder),
+      everyDays: vi.fn(() => builder),
+      atHour: vi.fn(() => builder),
       create: vi.fn(),
     };
     global.ScriptApp = {
@@ -507,7 +524,8 @@ describe("setupListArticleTrigger", () => {
     expect(global.ScriptApp.newTrigger).toHaveBeenCalledWith(
       "generateListArticleDraft"
     );
-    expect(builder.everyHours).toHaveBeenCalledWith(6);
+    expect(builder.everyDays).toHaveBeenCalledWith(1);
+    expect(builder.atHour).toHaveBeenCalledWith(7);
     expect(builder.create).toHaveBeenCalledTimes(1);
   });
 });
