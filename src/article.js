@@ -12,8 +12,7 @@ import { sheetValuesToObjects, spreadsheetId_ } from './common.js';
 // the card. The output is one fixed dummy document (a staging
 // dummy article) whose ID is kept in the script property
 // LIST_ARTICLE_DUMMY_DOC_ID; every run replaces its body. The generator
-// is manual-run: setupListArticleTrigger() installs the every-6-hours
-// trigger, and is itself run manually, only after the dummy output has
+// is manual-run: setupListArticleTrigger() installs the daily trigger, and is itself run manually, only after the dummy output has
 // been verified.
 //
 // Privacy rules for this public-facing draft: per-item prices are fine,
@@ -24,6 +23,7 @@ import { sheetValuesToObjects, spreadsheetId_ } from './common.js';
 
 const LIST_ARTICLE_DRAFT_FOLDER_ID = '1tTl57xXMEYIqKmo8L0EbtRj7N1VfrNAC';
 const LIST_ARTICLE_DUMMY_DOC_PROPERTY = 'LIST_ARTICLE_DUMMY_DOC_ID';
+const LIST_ARTICLE_CONTENT_HASH_PROPERTY = 'LIST_ARTICLE_CONTENT_HASH';
 
 const LIST_ARTICLE_SHEETS = ['room', 'workman', 'variety', 'others'];
 
@@ -372,6 +372,26 @@ function generateListArticleDraft() {
   const { itemsByTab, subscriptions } = readListArticleSource();
   const blocks = buildListArticleBlocks(itemsByTab, subscriptions);
 
+  // Skip the rewrite when the content is unchanged: touching the Doc
+  // makes blog-gas re-convert (and re-translate) this huge article,
+  // which kept hitting the translation rate limit.
+  const contentHash = Utilities.base64Encode(
+    Utilities.computeDigest(
+      Utilities.DigestAlgorithm.SHA_256,
+      JSON.stringify(blocks),
+      Utilities.Charset.UTF_8
+    )
+  );
+  const properties = PropertiesService.getScriptProperties();
+  const docId = properties.getProperty(LIST_ARTICLE_DUMMY_DOC_PROPERTY);
+  if (
+    docId &&
+    properties.getProperty(LIST_ARTICLE_CONTENT_HASH_PROPERTY) === contentHash
+  ) {
+    Logger.log('List article draft unchanged; skipping rewrite.');
+    return DocumentApp.openById(docId).getUrl();
+  }
+
   const doc = getListArticleDoc();
   // The Doc's file name is the article's public title. A regeneration
   // rewrites only the body and must never change the name: the Doc
@@ -402,6 +422,7 @@ function generateListArticleDraft() {
     paragraph.editAsText().setBold(type === 'itemTitle');
   });
   doc.saveAndClose();
+  properties.setProperty(LIST_ARTICLE_CONTENT_HASH_PROPERTY, contentHash);
   if (file.getName() !== nameBefore) {
     file.setName(nameBefore);
   }
@@ -409,7 +430,7 @@ function generateListArticleDraft() {
   return doc.getUrl();
 }
 
-// Install the every-6-hours trigger for generateListArticleDraft().
+// Install the daily trigger (07:00, after the morning ROOM import) for generateListArticleDraft().
 // Idempotent: all existing triggers for the handler are deleted first,
 // so re-running this can never stack duplicates. Run manually, and only
 // after the dummy document's output has been verified — nothing calls
@@ -420,7 +441,8 @@ function setupListArticleTrigger() {
     .forEach(trigger => ScriptApp.deleteTrigger(trigger));
   ScriptApp.newTrigger('generateListArticleDraft')
     .timeBased()
-    .everyHours(6)
+    .everyDays(1)
+    .atHour(7)
     .create();
 }
 
