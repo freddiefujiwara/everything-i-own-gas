@@ -319,13 +319,13 @@ expect(blocks).toEqual([
 describe("extractSubscriptions", () => {
 it("returns name/purpose/URL entries, skipping the header, blanks, the total row and school rows", () => {
 const values = [
-["Service", "Purpose", "Yearly Cost", "Monthly Cost", "Ratio", "URL", "flag"],
-["NHK", "テレビ", "¥22,000", "¥1,833", "1.57%", "https://www.nhk.or.jp/", ""],
-["", "", "", "", "", "", ""],
-["青葉中学校", "学費", "¥900,000", "¥75,000", "64.3%", "", ""],
-["合計", "", "¥1,400,000", "¥116,667", "100%", "", ""],
-["DAZN", "野球", "¥28,000", "¥2,333", "2.00%", "", ""],
-["Chat GPT Plus", "AIチャット", "¥100,000", "¥8,333", "7.14%", "https://chatgpt.com/", "整理対象"],
+["title", "image", "url", "price", "unit", "genre", "comment", "flag"],
+["NHK", "", "https://www.nhk.or.jp/", 22000, 1, "サブスクリプション", "テレビ", ""],
+["", "", "", "", "", "", "", ""],
+["青葉中学校", "", "", 900000, 1, "サブスクリプション", "学費", ""],
+["合計", "", "", 1400000, 1, "サブスクリプション", "", ""],
+["DAZN", "", "", 28000, 1, "サブスクリプション", "野球", ""],
+["Chat GPT Plus", "", "https://chatgpt.com/", 100000, 1, "サブスクリプション", "AIチャット", "整理対象"],
 ];
 expect(extractSubscriptions(values)).toEqual([
 { name: "NHK", purpose: "テレビ", url: "https://www.nhk.or.jp/", flag: "" },
@@ -336,7 +336,7 @@ expect(extractSubscriptions(values)).toEqual([
 
 it("does not mutate the caller's values array", () => {
 const values = [
-["Service", "Purpose"],
+["title", "comment"],
 ["NHK", "テレビ"],
 ];
 extractSubscriptions(values);
@@ -355,8 +355,8 @@ describe("generateListArticleDraft", () => {
     others: [["title", "image", "url", "price", "unit", "genre", "comment"]],
     apps: [["title", "image", "url", "price", "unit", "genre", "comment"]],
     subscriptions: [
-      ["Service", "Purpose", "Yearly Cost", "Monthly Cost", "Ratio", "URL"],
-      ["NHK", "テレビ", "¥22,000", "¥1,833", "1.57%", "https://www.nhk.or.jp/"],
+      ["title", "image", "url", "price", "unit", "genre", "comment", "flag"],
+      ["NHK", "", "https://www.nhk.or.jp/", 22000, 1, "サブスクリプション", "テレビ", ""],
     ],
     flags: [["url"]],
   };

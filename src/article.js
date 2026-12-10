@@ -302,16 +302,18 @@ const buildListArticleBlocks = (itemsByTab, subscriptions) => {
 };
 
 // Services from the subscriptions sheet's raw values (header row
-// included), as { name, purpose, url, flag } entries. Amounts are
-// never read into the output. Header, blank, total and school rows
-// are skipped: the draft is public-facing.
+// included; the sheet shares the item columns title/image/url/
+// price/unit/genre/comment/flag), as { name, purpose, url, flag }
+// entries. Amounts (the price column) are never read into the
+// output. Header, blank, total and school rows are skipped: the
+// draft is public-facing.
 const extractSubscriptions = values => {
   const objects = sheetValuesToObjects(values.slice());
   return objects
     .map(obj => ({
-      name: cellText_(obj.Service).trim(),
-      purpose: cellText_(obj.Purpose).trim(),
-      url: cellText_(obj.URL).trim(),
+      name: cellText_(obj.title).trim(),
+      purpose: cellText_(obj.comment).trim(),
+      url: cellText_(obj.url).trim(),
       flag: cellText_(obj.flag).trim(),
     }))
     .filter(

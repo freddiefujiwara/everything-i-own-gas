@@ -8,7 +8,6 @@ import {
 } from "../src/article.js";
 import { sheetValuesToObjects } from "../src/common.js";
 import { normalizeItemRow_ } from "../src/admin.js";
-import { subscriptionCells_ } from "../src/subscriptions.js";
 import { crawlRoom } from "../src/room.js";
 
 // Abnormal-case tests: the inputs from outside this code are sheet
@@ -160,7 +159,7 @@ describe("buildListArticleBlocks with deformed items", () => {
 });
 
 describe("extractSubscriptions with deformed rows", () => {
-  const header = ["Service", "Purpose", "URL", "flag"];
+  const header = ["title", "comment", "url", "flag"];
 
   it("drops a row whose service name is unstringifiable", () => {
     expect(extractSubscriptions([header, [evil, "p", "u", ""]])).toEqual([]);
@@ -224,58 +223,6 @@ describe("normalizeItemRow_ with deformed payloads", () => {
     expect(
       normalizeItemRow_({ title: "t", price: 1, unit: 1, flag: evil })[7],
     ).toBe("");
-  });
-});
-
-describe("subscriptionCells_ with deformed payloads", () => {
-  it("does not store a boolean amount as 1", () => {
-    const cells = subscriptionCells_(
-      { service: "s", amount: true, basis: "yearly" },
-      2,
-      "",
-    );
-    expect(cells[2]).toBe("");
-    expect(cells[3]).toBe("");
-  });
-
-  it("does not store an array amount as its element", () => {
-    const cells = subscriptionCells_(
-      { service: "s", amount: [500], basis: "monthly" },
-      3,
-      "",
-    );
-    expect(cells[2]).toBe("");
-    expect(cells[3]).toBe("");
-  });
-
-  it("reads an unstringifiable amount as blank instead of throwing", () => {
-    const cells = subscriptionCells_(
-      { service: "s", amount: evil, basis: "yearly" },
-      2,
-      "",
-    );
-    expect(cells[2]).toBe("");
-    expect(cells[3]).toBe("");
-  });
-
-  it("reads an unstringifiable service as blank instead of throwing", () => {
-    const cells = subscriptionCells_(
-      { service: evil, amount: 100, basis: "yearly" },
-      2,
-      "",
-    );
-    expect(cells[0]).toBe("");
-    expect(cells[2]).toBe(100);
-  });
-
-  it("keeps parsing a string amount on the monthly basis", () => {
-    const cells = subscriptionCells_(
-      { service: "s", amount: "6000", basis: "monthly" },
-      5,
-      "",
-    );
-    expect(cells[2]).toBe("=D5*12");
-    expect(cells[3]).toBe(6000);
   });
 });
 
