@@ -25,7 +25,7 @@ const LIST_ARTICLE_DRAFT_FOLDER_ID = '1tTl57xXMEYIqKmo8L0EbtRj7N1VfrNAC';
 const LIST_ARTICLE_DUMMY_DOC_PROPERTY = 'LIST_ARTICLE_DUMMY_DOC_ID';
 const LIST_ARTICLE_CONTENT_HASH_PROPERTY = 'LIST_ARTICLE_CONTENT_HASH';
 
-const LIST_ARTICLE_SHEETS = ['room', 'workman', 'variety', 'others'];
+const LIST_ARTICLE_SHEETS = ['room', 'workman', 'variety', 'others', 'apps'];
 
 // Total text coercion for values that come from outside this code
 // (sheet cells, JSON payloads): null and absent read as empty, and a

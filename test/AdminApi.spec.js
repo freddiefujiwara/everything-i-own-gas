@@ -105,6 +105,7 @@ beforeEach(() => {
     ]),
     variety: makeSheet([HEADER]),
     others: makeSheet([HEADER, ["Item C", "c.jpg", "", 500, 1, "GenreC", ""]]),
+    apps: makeSheet([HEADER]),
     room: makeSheet([HEADER, ["Room item", "", "", 100, 1, "GenreR", ""]]),
     subscriptions: makeSheet([["Service"], ["Netflix"]]),
   };

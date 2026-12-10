@@ -33,7 +33,7 @@ import {
 //
 // The room sheet is rewritten by crawlRoom() from Rakuten ROOM, so the
 // admin API manages the hand-edited sheets: the item sheets (workman,
-// variety, others) and the subscriptions sheet. Authentication mirrors the other private sites (alarm,
+// variety, others, apps) and the subscriptions sheet. Authentication mirrors the other private sites (alarm,
 // health, tweet): the owner's Google ID token, verified against the
 // AVAILABLE_GMAILS allowlist, or a temporary share token issued by the
 // owner (owner-equivalent; sessions are stored hashed in a
