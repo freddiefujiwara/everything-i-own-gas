@@ -44,11 +44,20 @@ jobs:
         run: npm run build
 
       - name: Install clasp
-        run: npm i -g @google/clasp
+        run: npm i -g @google/clasp@3.4.1
 
       - name: Write clasp credentials
         run: |
           echo '${{ secrets.CLASPRC_JSON }}' > ~/.clasprc.json
+
+      - name: Require the existing production deployment ID
+        env:
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+        run: |
+          if [[ ! "$DEPLOYMENT_ID" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo '::error::DEPLOYMENT_ID is missing or malformed.'
+            exit 1
+          fi
 
       - name: Push dist to Apps Script (production)
         run: clasp push --force
@@ -56,22 +65,31 @@ jobs:
       - name: Create version
         id: version
         run: |
-          OUT=$(clasp create-version "Auto deploy from Node CI")
-          VER=$(echo "$OUT" | grep -Eo '[0-9]+' | tail -1)
-          echo "ver=$VER" >> $GITHUB_OUTPUT
-
-      - name: Deploy
-        run: |
-          if [ -n "${{ secrets.DEPLOYMENT_ID }}" ]; then
-            clasp update-deployment \
-              "${{ secrets.DEPLOYMENT_ID }}" \
-              -V "${{ steps.version.outputs.ver }}" \
-              -d "Auto deploy from Node CI"
-          else
-            clasp create-deployment \
-              -V "${{ steps.version.outputs.ver }}" \
-              -d "Auto deploy from Node CI"
+          if ! version=$(clasp --json create-version "Auto deploy from Node CI" 2>/dev/null) ||
+             ! version=$(jq -ser 'select(length == 1) | .[0].versionNumber | select(type == "number" and . > 0 and floor == .)' <<< "$version" 2>/dev/null); then
+            echo '::error::Apps Script did not return a valid new production version.'
+            exit 1
           fi
+          printf 'ver=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Update and verify the existing production deployment
+        env:
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }}
+          VERSION: ${{ steps.version.outputs.ver }}
+        run: |
+          if ! result=$(clasp --json update-deployment "$DEPLOYMENT_ID" -V "$VERSION" -d "Auto deploy from Node CI" 2>/dev/null) ||
+             ! jq -se --arg id "$DEPLOYMENT_ID" --argjson ver "$VERSION" \
+                'length == 1 and (.[0] | .deploymentId == $id and .versionNumber == $ver)' <<< "$result" > /dev/null 2>&1; then
+            echo '::error::Apps Script did not confirm the production deployment update.'
+            exit 1
+          fi
+          if ! deployments=$(clasp --json list-deployments 2>/dev/null) ||
+             ! jq -se --arg id "$DEPLOYMENT_ID" --argjson ver "$VERSION" \
+                'length == 1 and (.[0] | any(.[]; .deploymentId == $id and .versionNumber == $ver))' <<< "$deployments" > /dev/null 2>&1; then
+            echo '::error::Could not verify the target production deployment and version.'
+            exit 1
+          fi
+          printf 'Verified production deployment at version %s.\n' "$VERSION"
 
   deploy-staging:
     needs: test
