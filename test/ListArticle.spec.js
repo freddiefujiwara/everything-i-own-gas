@@ -353,6 +353,7 @@ describe("generateListArticleDraft", () => {
     workman: [["title", "image", "url", "price", "unit", "genre", "comment"]],
     variety: [["title", "image", "url", "price", "unit", "genre", "comment"]],
     others: [["title", "image", "url", "price", "unit", "genre", "comment"]],
+    apps: [["title", "image", "url", "price", "unit", "genre", "comment"]],
     subscriptions: [
       ["Service", "Purpose", "Yearly Cost", "Monthly Cost", "Ratio", "URL"],
       ["NHK", "テレビ", "¥22,000", "¥1,833", "1.57%", "https://www.nhk.or.jp/"],

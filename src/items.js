@@ -136,7 +136,7 @@ const clearItemsCache = () => {
 // card description. The original title is left untouched.
 const fetchAllItems = () => {
   const ss = SpreadsheetApp.openById(spreadsheetId_());
-  const sheetNames = ["room", "workman", "variety", "others"];
+  const sheetNames = ["room", "workman", "variety", "others", "apps"];
 
   return sheetNames.flatMap(name => {
     const sheet = ss.getSheetByName(name);

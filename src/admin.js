@@ -1,11 +1,11 @@
 // The admin API's item sheets: tidy-up flags and item CRUD on
-// the hand-edited sheets (workman, variety, others), plus the
+// the hand-edited sheets (workman, variety, others, apps), plus the
 // read-only room listing whose flags live in the flags sheet.
 
 import { getSheet, spreadsheetId_ } from './common.js';
 import { clearItemsCache } from './items.js';
 
-const ADMIN_SHEETS = ['workman', 'variety', 'others'];
+const ADMIN_SHEETS = ['workman', 'variety', 'others', 'apps'];
 
 // --- Tidy-up flags （整理対象） ---
 // Entries the owner plans to sort out: possessions to dispose of,
@@ -190,7 +190,7 @@ const deleteItem_ = (name, row) => {
 // The admin form offers them as a dropdown.
 const listGenres_ = () => {
   const seen = [];
-  ['room', 'workman', 'variety', 'others'].forEach(name => {
+  ['room', 'workman', 'variety', 'others', 'apps'].forEach(name => {
     const values = getSheet(name).getDataRange().getValues();
     values.slice(1).forEach(row => {
       const genre = row[5];
