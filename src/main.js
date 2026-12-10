@@ -19,21 +19,13 @@ import {
   verifyIdToken_,
 } from './auth.js';
 import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } from './items.js';
-import {
-  SUBSCRIPTION_SHEET,
-  createSubscription_,
-  deleteSubscription_,
-  readSubscriptions_,
-  setSubscriptionFlag_,
-  updateSubscription_,
-} from './subscriptions.js';
 
 // ---------------------------------------------------------------------------
 // Admin API (doPost) for the everything-i-own-admin site.
 //
 // The room sheet is rewritten by crawlRoom() from Rakuten ROOM, so the
 // admin API manages the hand-edited sheets: the item sheets (workman,
-// variety, others, apps) and the subscriptions sheet. Authentication mirrors the other private sites (alarm,
+// variety, others, apps, subscriptions). Authentication mirrors the other private sites (alarm,
 // health, tweet): the owner's Google ID token, verified against the
 // AVAILABLE_GMAILS allowlist, or a temporary share token issued by the
 // owner (owner-equivalent; sessions are stored hashed in a
@@ -160,28 +152,10 @@ function doPost(e) {
       if (body.sheet === 'room') {
         return jsonOut_(out({ ok: true, ...setRoomFlag_(body.url, flagged) }));
       }
-      if (body.sheet === SUBSCRIPTION_SHEET) {
-        return jsonOut_(out({ ok: true, ...setSubscriptionFlag_(body.row, flagged) }));
-      }
       return jsonOut_(out({ ok: true, ...setItemFlag_(body.sheet, body.row, flagged) }));
     }
     if (body.action === 'list_items' && body.sheet === 'room') {
       return jsonOut_(out({ ok: true, sheet: 'room', items: readRoomItems_() }));
-    }
-    if (body.sheet === SUBSCRIPTION_SHEET) {
-      if (body.action === 'list_items') {
-        return jsonOut_(out({ ok: true, sheet: body.sheet, subscriptions: readSubscriptions_() }));
-      }
-      if (body.action === 'create_item') {
-        return jsonOut_(out({ ok: true, ...createSubscription_(body.item) }));
-      }
-      if (body.action === 'update_item') {
-        return jsonOut_(out({ ok: true, ...updateSubscription_(body.row, body.item) }));
-      }
-      if (body.action === 'delete_item') {
-        return jsonOut_(out({ ok: true, ...deleteSubscription_(body.row) }));
-      }
-      return jsonOut_({ ok: false, error: 'unknown action' });
     }
     if (body.action === 'list_items') {
       return jsonOut_(out({ ok: true, sheet: body.sheet, items: readAdminItems_(body.sheet) }));

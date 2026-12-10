@@ -107,7 +107,7 @@ beforeEach(() => {
     others: makeSheet([HEADER, ["Item C", "c.jpg", "", 500, 1, "GenreC", ""]]),
     apps: makeSheet([HEADER]),
     room: makeSheet([HEADER, ["Room item", "", "", 100, 1, "GenreR", ""]]),
-    subscriptions: makeSheet([["Service"], ["Netflix"]]),
+    subscriptions: makeSheet([HEADER, ["Netflix", "", "https://www.netflix.com/", 15960, 1, "サブスクリプション", "動画", ""]]),
   };
   spreadsheet = {
     getSheetByName: vi.fn((name) => sheets[name] || null),
@@ -244,7 +244,7 @@ describe("item CRUD", () => {
     expect(lastJson()).toEqual({ ok: false, error: "sheet is not editable: room" });
   });
 
-  it("refuses a sheet that is neither an item sheet nor subscriptions", () => {
+  it("refuses a sheet that is not an item sheet", () => {
     post({ action: "create_item", sheet: "summary", item: { title: "x" }, idToken: "x" });
     expect(lastJson()).toEqual({ ok: false, error: "sheet is not editable: summary" });
   });
@@ -472,97 +472,54 @@ describe("list_genres", () => {
     post({ action: "list_genres", idToken: "x" });
     const res = lastJson();
     expect(res.ok).toBe(true);
-    expect(res.genres).toEqual(["GenreR", "GenreA", "GenreC"]);
+    expect(res.genres).toEqual(["GenreR", "GenreA", "GenreC", "サブスクリプション"]);
   });
 });
 
-describe("subscriptions admin", () => {
-  const SUB_HEADER = ["Service", "Purpose", "Yearly Cost", "Monthly Cost", "Ratio", "URL"];
+describe("subscriptions admin (unified item sheet)", () => {
   beforeEach(() => {
-    sheets.subscriptions = makeSheet(
-      [
-        SUB_HEADER,
-        ["NHK", "tv", 21765, 1813.75, 0.015, "https://www.nhk.or.jp/"],
-        ["DAZN", "baseball", 27600, 2300, 0.019, "https://www.dazn.com/"],
-        ["", "", 49365, 4113.75, "", ""],
-      ],
-      [
-        SUB_HEADER.map(() => ""),
-        ["", "", "", "=C2/12", "=D2/$D$4", ""],
-        ["", "", "=D3*12", "", "=D3/$D$4", ""],
-        ["", "", "=SUM(C2:C3)", "=SUM(D2:D3)", "", ""],
-      ]
-    );
+    sheets.subscriptions = makeSheet([
+      HEADER,
+      ["NHK", "", "https://www.nhk.or.jp/", 21765, 1, "サブスクリプション", "tv", ""],
+      ["DAZN", "", "https://www.dazn.com/", 27600, 1, "サブスクリプション", "baseball", ""],
+    ]);
   });
 
-  it("lists subscriptions without the totals row, with the basis detected", () => {
+  it("lists subscriptions as items", () => {
     post({ action: "list_items", sheet: "subscriptions", idToken: "x" });
     const res = lastJson();
     expect(res.ok).toBe(true);
-    expect(res.subscriptions).toHaveLength(2);
-    expect(res.subscriptions[0]).toMatchObject({ row: 2, service: "NHK", yearly: 21765, basis: "yearly" });
-    expect(res.subscriptions[1]).toMatchObject({ row: 3, service: "DAZN", monthly: 2300, basis: "monthly" });
+    expect(res.items).toHaveLength(2);
+    expect(res.items[0]).toMatchObject({ row: 2, title: "NHK", price: 21765, genre: "サブスクリプション" });
   });
 
-  it("creates a yearly-based row above the totals row with deriving formulas", () => {
-    post({ action: "create_item", sheet: "subscriptions", item: { service: "New", purpose: "p", basis: "yearly", amount: 12000, url: "https://x.example" }, idToken: "x" });
+  it("creates, updates and deletes rows like any item sheet", () => {
+    post({ action: "create_item", sheet: "subscriptions", item: { title: "New", price: 12000, unit: 1, genre: "サブスクリプション", comment: "p", url: "https://x.example" }, idToken: "x" });
     expect(lastJson()).toMatchObject({ ok: true, row: 4 });
-    expect(sheets.subscriptions.insertRowsBefore).toHaveBeenCalledWith(4);
-    expect(sheets.subscriptions.state.rows[3].slice(0, 3)).toEqual(["New", "p", 12000]);
-    expect(sheets.subscriptions.state.formulas[3][3]).toBe("=C4/12");
-    expect(sheets.subscriptions.state.formulas[3][4]).toBe("=D4/$D$5");
-  });
-
-  it("creates a monthly-based row with the yearly side derived", () => {
-    post({ action: "create_item", sheet: "subscriptions", item: { service: "M", purpose: "", basis: "monthly", amount: 500, url: "" }, idToken: "x" });
-    expect(lastJson()).toMatchObject({ ok: true, row: 4 });
-    expect(sheets.subscriptions.state.rows[3][3]).toBe(500);
-    expect(sheets.subscriptions.state.formulas[3][2]).toBe("=D4*12");
-  });
-
-  it("updates amounts and the URL while leaving the ratio formula untouched", () => {
-    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { service: "DAZN", purpose: "baseball", basis: "monthly", amount: 2600, url: "https://www.dazn.com/" }, idToken: "x" });
+    expect(sheets.subscriptions.state.rows[3]).toEqual(["New", "", "https://x.example", 12000, 1, "サブスクリプション", "p", ""]);
+    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 31200, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: "x" });
     expect(lastJson()).toEqual({ ok: true, row: 3 });
-    expect(sheets.subscriptions.state.rows[2][3]).toBe(2600);
-    expect(sheets.subscriptions.state.formulas[2][2]).toBe("=D3*12");
-    expect(sheets.subscriptions.state.formulas[2][4]).toBe("=D3/$D$4");
-  });
-
-  it("refuses to update or delete the totals row", () => {
-    post({ action: "update_item", sheet: "subscriptions", row: 4, item: { service: "x" }, idToken: "x" });
-    expect(lastJson().error).toContain("totals");
-    post({ action: "delete_item", sheet: "subscriptions", row: 4, idToken: "x" });
-    expect(lastJson().error).toContain("totals");
-    expect(sheets.subscriptions.state.rows).toHaveLength(4);
-  });
-
-  it("deletes a data row", () => {
+    expect(sheets.subscriptions.state.rows[2][3]).toBe(31200);
     post({ action: "delete_item", sheet: "subscriptions", row: 2, idToken: "x" });
     expect(lastJson()).toEqual({ ok: true, row: 2 });
-    expect(sheets.subscriptions.state.rows.map((r) => r[0])).toEqual(["Service", "DAZN", ""]);
+    expect(sheets.subscriptions.state.rows.map((r) => r[0])).toEqual(["title", "DAZN", "New"]);
   });
 
-  it("sets and clears a flag in the G column, and lists it", () => {
+  it("sets and clears a flag in the H column, and lists it", () => {
     post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: true, idToken: "x" });
     expect(lastJson()).toEqual({ ok: true, row: 2, flag: "整理対象" });
-    expect(sheets.subscriptions.state.rows[1][6]).toBe("整理対象");
+    expect(sheets.subscriptions.state.rows[1][7]).toBe("整理対象");
     post({ action: "list_items", sheet: "subscriptions", idToken: "x" });
-    expect(lastJson().subscriptions[0].flag).toBe("整理対象");
+    expect(lastJson().items[0].flag).toBe("整理対象");
     post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: false, idToken: "x" });
-    expect(sheets.subscriptions.state.rows[1][6]).toBe("");
+    expect(sheets.subscriptions.state.rows[1][7]).toBe("");
   });
 
   it("keeps the flag when a subscription is edited without one", () => {
     post({ action: "set_flag", sheet: "subscriptions", row: 3, flagged: true, idToken: "x" });
-    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { service: "DAZN", purpose: "baseball", basis: "monthly", amount: 2600, url: "https://www.dazn.com/" }, idToken: "x" });
+    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 27600, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: "x" });
     expect(lastJson()).toEqual({ ok: true, row: 3 });
-    expect(sheets.subscriptions.state.rows[2][6]).toBe("整理対象");
-  });
-
-  it("refuses to flag the totals row", () => {
-    post({ action: "set_flag", sheet: "subscriptions", row: 4, flagged: true, idToken: "x" });
-    expect(lastJson().ok).toBe(false);
-    expect(lastJson().error).toContain("totals");
+    expect(sheets.subscriptions.state.rows[2][7]).toBe("整理対象");
   });
 });
 

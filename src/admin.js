@@ -1,16 +1,17 @@
 // The admin API's item sheets: tidy-up flags and item CRUD on
-// the hand-edited sheets (workman, variety, others, apps), plus the
+// the hand-edited sheets (workman, variety, others, apps,
+// subscriptions), plus the
 // read-only room listing whose flags live in the flags sheet.
 
 import { getSheet, spreadsheetId_ } from './common.js';
 import { clearItemsCache } from './items.js';
 
-const ADMIN_SHEETS = ['workman', 'variety', 'others', 'apps'];
+const ADMIN_SHEETS = ['workman', 'variety', 'others', 'apps', 'subscriptions'];
 
 // --- Tidy-up flags （整理対象） ---
 // Entries the owner plans to sort out: possessions to dispose of,
-// subscriptions to cancel. The item sheets and the subscriptions
-// sheet carry the flag in their own extra last column (H and G).
+// subscriptions to cancel. The item sheets carry the flag in
+// their own extra last column (H).
 // The room sheet is rewritten by the ROOM sync, so room flags live
 // in a small flags sheet keyed by the item's URL and survive it.
 const FLAG_VALUE = '整理対象';
@@ -56,8 +57,7 @@ const setRoomFlag_ = (url, flagged) => {
 // --- Item CRUD on the hand-edited sheets ---
 
 // Only the hand-edited item sheets may be touched through the item
-// actions; the room sheet is owned by crawlRoom(). The subscriptions
-// sheet has its own shape and its own functions below.
+// actions; the room sheet is owned by crawlRoom().
 const adminSheet_ = name => {
   if (!ADMIN_SHEETS.includes(name)) {
     throw new Error(`sheet is not editable: ${name}`);
@@ -190,7 +190,7 @@ const deleteItem_ = (name, row) => {
 // The admin form offers them as a dropdown.
 const listGenres_ = () => {
   const seen = [];
-  ['room', 'workman', 'variety', 'others', 'apps'].forEach(name => {
+  ['room', 'workman', 'variety', 'others', 'apps', 'subscriptions'].forEach(name => {
     const values = getSheet(name).getDataRange().getValues();
     values.slice(1).forEach(row => {
       const genre = row[5];

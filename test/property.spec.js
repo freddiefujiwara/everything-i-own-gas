@@ -8,7 +8,6 @@ splitTitle,
 } from "../src/article.js";
 import { sheetValuesToObjects} from "../src/common.js";
 import { normalizeItemRow_} from "../src/admin.js";
-import { subscriptionCells_} from "../src/subscriptions.js";
 
 // Property-based tests (fast-check) over the same outside inputs as
 // the abnormal-case suite: sheet cell values, JSON payloads, and the
@@ -355,45 +354,6 @@ typeof cellValue === "string" || typeof cellValue === "number",
 expect(
 row[i] === "" ||
 (typeof row[i] === "number" && Number.isFinite(row[i])),
-).toBe(true);
-});
-}),
-{ numRuns: 100},
-);
-});
-});
-
-describe("subscriptionCells_ properties", () => {
-it("always returns seven scalar cells, with cost cells blank, numeric or the deriving formula", () => {
-const subArb = fc.record({
-service: jsonish,
-purpose: jsonish,
-url: jsonish,
-flag: jsonish,
-amount: jsonish,
-basis: fc.oneof(
-fc.constant("yearly"),
-fc.constant("monthly"),
-fc.string(),
-fc.constant(null),
-),
-});
-fc.assert(
-fc.property(subArb, fc.integer({ min: 2, max: 999}), (sub, row) => {
-const cells = subscriptionCells_(sub, row, "");
-expect(cells).toHaveLength(7);
-cells.forEach((cellValue) => {
-expect(
-typeof cellValue === "string" || typeof cellValue === "number",
-).toBe(true);
-});
-[2, 3].forEach((i) => {
-const v = cells[i];
-expect(
-v === "" ||
-(typeof v === "number" && Number.isFinite(v)) ||
-/^=C\d+\/12$/.test(v) ||
-/^=D\d+\*12$/.test(v),
 ).toBe(true);
 });
 }),
