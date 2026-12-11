@@ -142,8 +142,11 @@ const fetchAllItems = () => {
     const sheet = ss.getSheetByName(name);
     const values = sheet.getDataRange().getValues();
     return sheetValuesToObjects(values).map(item => {
-      const { name: shortTitle, props } = splitTitle(item.title);
-      return { ...item, shortTitle, props };
+      // room_url is written for the admin site's ROOM-post shortcut
+      // and stays out of the public feed.
+      const { room_url: _roomUrl, ...publicItem } = item;
+      const { name: shortTitle, props } = splitTitle(publicItem.title);
+      return { ...publicItem, shortTitle, props };
     });
   });
 };

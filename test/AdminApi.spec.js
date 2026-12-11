@@ -348,6 +348,21 @@ describe("tidy-up flags", () => {
     expect(sheets.flags.state.rows).toEqual([["url"]]);
   });
 
+  it("passes the room_url column through to the room listing", () => {
+    sheets.room = makeSheet([
+      HEADER,
+      ["Lamp", "l.jpg", "https://item.rakuten.co.jp/shop/lamp/", 3000, 1, "家電にまつわる物", "", "https://room.rakuten.co.jp/freddiefujiwara/111"],
+      ["Bag", "", "https://item.rakuten.co.jp/shop/bag/", 500, 1, "暮らしにまつわる物", ""],
+    ]);
+    post({ action: "list_items", sheet: "room", idToken: "x" });
+    const res = lastJson();
+    expect(res.ok).toBe(true);
+    expect(res.items.map((i) => i.room_url)).toEqual([
+      "https://room.rakuten.co.jp/freddiefujiwara/111",
+      "",
+    ]);
+  });
+
   it("refuses to flag a room item without a URL", () => {
     post({ action: "set_flag", sheet: "room", url: "", flagged: true, idToken: "x" });
     expect(lastJson().ok).toBe(false);

@@ -43,7 +43,7 @@ const roomText_ = value => {
 const clearSheet = (sh = getSheet('room')) => {
   const lastRow = sh.getLastRow();
   if (lastRow > 1) {
-    sh.getRange(2, 1, lastRow - 1, 7).clearContent();
+    sh.getRange(2, 1, lastRow - 1, 8).clearContent();
   }
 };
 
@@ -64,6 +64,25 @@ const rakutenThumbnailUrl = url => {
   return `${url}?_ex=400x400`;
 };
 
+// The collect's id is the ROOM post ID, and the owner's ROOM slug
+// lives in the script property ROOM_URL_SLUG, not in this public
+// source code. The admin site turns this URL into a shortcut that
+// opens the ROOM post for the item. Without the slug or a post ID
+// the cell stays blank rather than storing a broken link, and the
+// admin shows no shortcut.
+const roomPostUrl = collect => {
+  const slug = scriptProperty_('ROOM_URL_SLUG');
+  const id = collect && collect.id;
+  if (
+    !slug ||
+    (typeof id !== 'string' && typeof id !== 'number') ||
+    id === ''
+  ) {
+    return '';
+  }
+  return `https://room.rakuten.co.jp/${slug}/${id}`;
+};
+
 const createRow = (item, c, x) => {
   Logger.log(item.name);
   // The price keeps the sheet's convention (a number or a string,
@@ -80,6 +99,7 @@ const createRow = (item, c, x) => {
     1,
     roomText_(c.name),
     roomText_(x.content),
+    roomPostUrl(x),
   ];
 };
 
@@ -160,8 +180,12 @@ function crawlRoom() {
 
   Logger.log(`Fetched ${rows.length} items.`);
   clearSheet();
+  // The eighth column holds the ROOM post URL; write its header
+  // every run so the column stays labeled if the sheet is ever
+  // rebuilt from scratch.
+  getSheet('room').getRange(1, 8).setValue('room_url');
   if (rows.length) {
-    getSheet('room').getRange(2, 1, rows.length, 7).setValues(rows);
+    getSheet('room').getRange(2, 1, rows.length, 8).setValues(rows);
   }
 
   // The room sheet was just rewritten, so drop the cached doGet response

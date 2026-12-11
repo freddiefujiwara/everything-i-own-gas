@@ -230,6 +230,7 @@ describe("normalizeItemRow_ with deformed payloads", () => {
 const mockRange = {
   clearContent: vi.fn(),
   setValues: vi.fn(),
+  setValue: vi.fn(),
   getValues: vi.fn(() => []),
 };
 const mockSheet = {

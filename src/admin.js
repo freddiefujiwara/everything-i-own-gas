@@ -83,7 +83,10 @@ const readAdminItems_ = name => {
 
 // Room items are listed read-only: the sheet itself stays owned by
 // crawlRoom(); only the tidy-up flag is writable, and it lives in
-// the flags sheet (see above).
+// the flags sheet (see above). room_url (the eighth column, written
+// by crawlRoom) links to the ROOM post for the item; it is empty
+// until the first sync after the column was added, and the admin
+// site shows no ROOM shortcut then.
 const readRoomItems_ = () => {
   const sheet = getSheet('room');
   const values = sheet.getDataRange().getValues();
@@ -97,6 +100,7 @@ const readRoomItems_ = () => {
     unit: row[4] ?? '',
     genre: row[5] ?? '',
     comment: row[6] ?? '',
+    room_url: row[7] ?? '',
     flag: flagged.has(String(row[2] ?? '').trim()) ? FLAG_VALUE : '',
   }));
 };
