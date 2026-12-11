@@ -6,6 +6,7 @@ import { crawlRoom } from "../src/room.js";
 const mockRange = {
   clearContent: vi.fn(),
   setValues: vi.fn(),
+  setValue: vi.fn(),
   getValues: vi.fn().mockImplementation(() => [
     ["header1", "header2"],
     ["value1", "value2"],
@@ -272,6 +273,44 @@ describe("doGet response cache", () => {
   });
 });
 
+describe("doGet public response", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSpreadsheet.getSheetByName.mockImplementation((sheetName) => ({
+      ...mockSheet,
+      getDataRange: () => ({
+        getValues: () =>
+          sheetName === "room"
+            ? [
+                ["title", "url", "room_url"],
+                [
+                  "Item",
+                  "https://item.rakuten.co.jp/shop/item/",
+                  "https://room.rakuten.co.jp/owner-room/1",
+                ],
+              ]
+            : [["title"]],
+      }),
+    }));
+  });
+
+  it("keeps the room_url column out of the public response", () => {
+    const e = { parameter: {} };
+    doGet(e);
+    const json = JSON.parse(
+      mockContentService.setContent.mock.calls[0][0]
+    );
+    expect(json).toEqual([
+      {
+        title: "Item",
+        url: "https://item.rakuten.co.jp/shop/item/",
+        shortTitle: "Item",
+        props: "",
+      },
+    ]);
+  });
+});
+
 describe("crawlRoom", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -311,11 +350,71 @@ describe("crawlRoom", () => {
       1,
       "collection1",
       "Test comment",
+      "",
     ];
     expect(mockRange.setValues).toHaveBeenCalledWith([expectedRow]);
     expect(Logger.log).toHaveBeenCalledWith("collection1");
     expect(Logger.log).toHaveBeenCalledWith("Test Item");
     expect(Logger.log).toHaveBeenCalledWith("Fetched 1 items.");
+  });
+
+  it("should write the ROOM post URL from the collect id and the configured slug", () => {
+    const originalPropertiesService = global.PropertiesService;
+    global.PropertiesService = {
+      getScriptProperties: vi.fn(() => ({
+        getProperty: vi.fn(
+          (name) =>
+            ({
+              DATA_BASE_URL: "http://home-api.example",
+              ROOM_USER_ID: "room-user-1",
+              ROOM_URL_SLUG: "owner-room",
+            })[name] || null
+        ),
+      })),
+    };
+    try {
+      mockUrlFetchApp.fetch
+        .mockReturnValueOnce({
+          getContentText: () =>
+            JSON.stringify({ data: [{ id: 1, name: "collection1" }] }),
+        })
+        .mockReturnValueOnce({
+          getContentText: () =>
+            JSON.stringify({
+              data: [
+                {
+                  id: 1700000000000042,
+                  item: {
+                    name: "Posted Item",
+                    picture: { url: "http://example.com/p.jpg" },
+                    url: "http://example.com/item",
+                    price: 100,
+                  },
+                  content: "note",
+                },
+              ],
+            }),
+        });
+
+      crawlRoom();
+
+      expect(mockRange.setValues).toHaveBeenCalledWith([
+        [
+          "Posted Item",
+          "http://example.com/p.jpg",
+          "http://example.com/item",
+          100,
+          1,
+          "collection1",
+          "note",
+          "https://room.rakuten.co.jp/owner-room/1700000000000042",
+        ],
+      ]);
+      // the eighth column is labeled so the sheet stays self-describing
+      expect(mockRange.setValue).toHaveBeenCalledWith("room_url");
+    } finally {
+      global.PropertiesService = originalPropertiesService;
+    }
   });
 
   it("should store Rakuten picture URLs with a resize query", () => {
@@ -360,6 +459,7 @@ describe("crawlRoom", () => {
         1,
         "collection1",
         "comment",
+        "",
       ],
       [
         "Already Queried",
@@ -369,6 +469,7 @@ describe("crawlRoom", () => {
         1,
         "collection1",
         "comment2",
+        "",
       ],
     ]);
   });
@@ -479,6 +580,7 @@ describe("crawlRoom", () => {
         1,
         "collection1",
         "Test comment",
+        "",
       ],
     ]);
   });
@@ -517,7 +619,7 @@ describe("crawlRoom", () => {
     });
     crawlRoom();
     expect(mockRange.setValues).toHaveBeenCalledWith([
-      ["", "", "", "", 1, "c1", "comment"],
+      ["", "", "", "", 1, "c1", "comment", ""],
     ]);
   });
 
@@ -541,7 +643,7 @@ describe("crawlRoom", () => {
 
     crawlRoom();
     expect(mockRange.setValues).toHaveBeenCalledWith([
-      ["", "", "", "", 1, "", ""],
+      ["", "", "", "", 1, "", "", ""],
     ]);
   });
 
@@ -618,6 +720,7 @@ describe("crawlRoom", () => {
         1,
         "collection1",
         "Test comment",
+        "",
       ],
     ]);
     expect(Logger.log).toHaveBeenCalledWith("source: room-api");
@@ -666,6 +769,7 @@ describe("crawlRoom", () => {
         1,
         "collection1",
         "Test comment",
+        "",
       ],
     ]);
     expect(Logger.log).toHaveBeenCalledWith("source: fallback (a.ze.gs)");
