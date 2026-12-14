@@ -9,6 +9,7 @@
 import './common.js';
 import './auth.js';
 import './admin.js';
+import './articlePlan.js';
 import './article.js';
 import './items.js';
 import './room.js';

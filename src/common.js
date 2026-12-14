@@ -1,6 +1,9 @@
 // Shared helpers with no single home: which spreadsheet to open,
 // sheet access, script properties, and sheet-value conversion.
 
+// Shared item flag used by the admin and article views.
+const FLAG_VALUE = '整理対象';
+
 const SPREADSHEET_ID = '1yxnHhfAT2cEF50hvajHoLMsW_sf7JlxnjFKeDFLNAkc';
 
 // Environment separation (staging): when the SPREADSHEET_ID script
@@ -30,4 +33,4 @@ const sheetValuesToObjects = values => {
   );
 };
 
-export { fetchJson, getSheet, scriptProperty_, sheetValuesToObjects, spreadsheetId_ };
+export { FLAG_VALUE, fetchJson, getSheet, scriptProperty_, sheetValuesToObjects, spreadsheetId_ };

@@ -1,7 +1,7 @@
 // The public items API behind doGet: every item sheet read as
 // JSON, served through a chunked CacheService cache.
 
-import { splitTitle } from './article.js';
+import { splitTitle } from './articlePlan.js';
 import { sheetValuesToObjects, spreadsheetId_ } from './common.js';
 
 // A JSONP callback must be a plain JavaScript identifier path; anything

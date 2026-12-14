@@ -3,7 +3,7 @@
 // subscriptions), plus the
 // read-only room listing whose flags live in the flags sheet.
 
-import { getSheet, spreadsheetId_ } from './common.js';
+import { FLAG_VALUE, getSheet, spreadsheetId_ } from './common.js';
 import { clearItemsCache } from './items.js';
 
 const ADMIN_SHEETS = ['workman', 'variety', 'others', 'apps', 'subscriptions'];
@@ -14,7 +14,6 @@ const ADMIN_SHEETS = ['workman', 'variety', 'others', 'apps', 'subscriptions'];
 // their own extra last column (H).
 // The room sheet is rewritten by the ROOM sync, so room flags live
 // in a small flags sheet keyed by the item's URL and survive it.
-const FLAG_VALUE = '整理対象';
 const FLAG_SHEET_NAME = 'flags';
 const FLAG_HEADERS = ['url'];
 
