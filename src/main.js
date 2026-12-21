@@ -19,6 +19,7 @@ import {
   verifyIdToken_,
 } from './auth.js';
 import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } from './items.js';
+import { urlFetchStatsResponse_ } from './common.js';
 
 // ---------------------------------------------------------------------------
 // Admin API (doPost) for the everything-i-own-admin site.
@@ -41,6 +42,7 @@ import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } fro
 // ---------------------------------------------------------------------------
 
 function doGet(e) {
+  var __stats = urlFetchStatsResponse_(e); if (__stats) return __stats;
   const cached = readItemsCache();
   if (cached !== null) {
     return createJsonpOutput(cached, e.parameter.callback);
@@ -64,6 +66,7 @@ const authError_ = err => {
 };
 
 function doPost(e) {
+  var __stats = urlFetchStatsResponse_(e); if (__stats) return __stats;
   let body;
   try {
     body = JSON.parse((e && e.postData && e.postData.contents) || '');
@@ -176,3 +179,4 @@ function doPost(e) {
 }
 
 export { doGet, doPost };
+
