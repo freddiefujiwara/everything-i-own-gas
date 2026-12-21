@@ -19,7 +19,7 @@ import {
   verifyIdToken_,
 } from './auth.js';
 import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } from './items.js';
-import { flushUrlFetchCount_, urlFetchStats_ } from './common.js';
+import { flushUrlFetchCountAtExit_, urlFetchStats_ } from './common.js';
 
 // ---------------------------------------------------------------------------
 // Admin API (doPost) for the everything-i-own-admin site.
@@ -45,7 +45,7 @@ function doGet(e) {
   try {
     return doGet_(e);
   } finally {
-    flushUrlFetchCount_();
+    flushUrlFetchCountAtExit_();
   }
 }
 
@@ -76,7 +76,7 @@ function doPost(e) {
   try {
     return doPost_(e);
   } finally {
-    flushUrlFetchCount_();
+    flushUrlFetchCountAtExit_();
   }
 }
 
