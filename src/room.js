@@ -3,7 +3,7 @@
 // export when the direct fetch does not work, then drops the items
 // cache.
 
-import { fetchJson, getSheet, scriptProperty_ } from './common.js';
+import { fetchJson, flushUrlFetchCountAtExit_, getSheet, scriptProperty_ } from './common.js';
 import { clearItemsCache } from './items.js';
 
 const ROOM_API_BASE_URL = 'https://room.rakuten.co.jp/api';
@@ -176,6 +176,14 @@ const fetchRows = () => {
 };
 
 function crawlRoom() {
+  try {
+    crawlRoom_();
+  } finally {
+    flushUrlFetchCountAtExit_();
+  }
+}
+
+function crawlRoom_() {
   const rows = fetchRows();
 
   Logger.log(`Fetched ${rows.length} items.`);

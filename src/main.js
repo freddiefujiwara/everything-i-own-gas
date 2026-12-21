@@ -19,6 +19,7 @@ import {
   verifyIdToken_,
 } from './auth.js';
 import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } from './items.js';
+import { flushUrlFetchCountAtExit_, urlFetchStats_ } from './common.js';
 
 // ---------------------------------------------------------------------------
 // Admin API (doPost) for the everything-i-own-admin site.
@@ -41,6 +42,14 @@ import { createJsonpOutput, fetchAllItems, readItemsCache, writeItemsCache } fro
 // ---------------------------------------------------------------------------
 
 function doGet(e) {
+  try {
+    return doGet_(e);
+  } finally {
+    flushUrlFetchCountAtExit_();
+  }
+}
+
+function doGet_(e) {
   const cached = readItemsCache();
   if (cached !== null) {
     return createJsonpOutput(cached, e.parameter.callback);
@@ -64,6 +73,14 @@ const authError_ = err => {
 };
 
 function doPost(e) {
+  try {
+    return doPost_(e);
+  } finally {
+    flushUrlFetchCountAtExit_();
+  }
+}
+
+function doPost_(e) {
   let body;
   try {
     body = JSON.parse((e && e.postData && e.postData.contents) || '');
@@ -96,6 +113,18 @@ function doPost(e) {
   // Issuing and revoking access links requires owner proof (the
   // Google ID token, or the owner session from it); a share token
   // cannot mint more share tokens.
+  // The UrlFetch meter readout sits behind owner proof (the Google
+  // ID token, or the owner session from it) like issue_share below;
+  // it is not served unauthenticated or to a share token.
+  if (body.action === 'urlfetch_stats') {
+    try {
+      requireOwnerAuth_(body);
+    } catch (err) {
+      return authError_(err);
+    }
+    return jsonOut_({ ok: true, counts: urlFetchStats_() });
+  }
+
   if (body.action === 'issue_share' || body.action === 'revoke_share') {
     try {
       requireOwnerAuth_(body);
@@ -176,3 +205,4 @@ function doPost(e) {
 }
 
 export { doGet, doPost };
+

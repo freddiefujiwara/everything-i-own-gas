@@ -2,7 +2,7 @@
 // verified against an allowlist, and the share / owner sessions
 // exchanged from it.
 
-import { scriptProperty_, spreadsheetId_ } from './common.js';
+import { meteredFetch_, scriptProperty_, spreadsheetId_ } from './common.js';
 
 const allowedEmails_ = () =>
   (scriptProperty_('AVAILABLE_GMAILS') || '')
@@ -17,12 +17,12 @@ const verifyIdToken_ = idToken => {
   const tokenInfoUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
   let res;
   try {
-    res = UrlFetchApp.fetch(tokenInfoUrl, { muteHttpExceptions: true });
+    res = meteredFetch_(tokenInfoUrl, { muteHttpExceptions: true });
   } catch (err) {
     // A transport-level failure (DNS, connection) is transient;
     // retry once before giving up. HTTP-level failures arrive as a
     // response (muteHttpExceptions) and are not retried.
-    res = UrlFetchApp.fetch(tokenInfoUrl, { muteHttpExceptions: true });
+    res = meteredFetch_(tokenInfoUrl, { muteHttpExceptions: true });
   }
   if (res.getResponseCode() !== 200) throw new Error('token verification failed');
   const payload = JSON.parse(res.getContentText());
