@@ -36,10 +36,21 @@ const sheetValuesToObjects = values => {
 export { FLAG_VALUE, fetchJson, getSheet, scriptProperty_, sheetValuesToObjects, spreadsheetId_ };
 
 // --- UrlFetch usage meter ---
-// Counts UrlFetchApp.fetch/fetchAll per Pacific-time day in script
-// properties (urlfetch_count_YYYY-MM-DD, 14 days kept). Best-effort:
-// metering failures never block the real request.
-export function urlFetchPacificDate_(date) {
+// Counts UrlFetchApp.fetch/fetchAll per Pacific-time day
+// (urlfetch_count_YYYY-MM-DD in script properties, 14 days kept).
+// Counts are buffered in memory for the life of one execution and
+// written to script properties only on flush: when 50 are pending,
+// when a fetch happens 10+ seconds after the first pending count,
+// before urlfetch_stats is read, and at the exit of the main entry
+// points (flushUrlFetchCount_ in a finally). A flush is one
+// getProperty + one setProperty per pending day (normally one day).
+// Best-effort: metering failures never block the real request, and
+// metering itself uses no UrlFetch. Pending counts that could not be
+// flushed stay in memory and are retried on a later flush.
+var urlFetchPending_ = {};
+var urlFetchPendingTotal_ = 0;
+var urlFetchPendingSince_ = 0;
+function urlFetchPacificDate_(date) {
   date = date || new Date();
   try {
     if (typeof Utilities !== 'undefined' && Utilities && Utilities.formatDate) {
@@ -50,23 +61,48 @@ export function urlFetchPacificDate_(date) {
   var part = function (t) { return parts.find(function (p) { return p.type === t; }).value; };
   return part('year') + '-' + part('month') + '-' + part('day');
 }
+export function flushUrlFetchCount_() {
+  try {
+    if (urlFetchPendingTotal_ <= 0) return;
+    var props = PropertiesService.getScriptProperties();
+    Object.keys(urlFetchPending_).forEach(function (day) {
+      var n = urlFetchPending_[day];
+      var key = 'urlfetch_count_' + day;
+      var current = parseInt(props.getProperty(key), 10);
+      props.setProperty(key, String((isFinite(current) && current > 0 ? current : 0) + n));
+      delete urlFetchPending_[day];
+      urlFetchPendingTotal_ -= n;
+    });
+    urlFetchPendingSince_ = 0;
+    try {
+      if (props.getProperties && props.deleteProperty) {
+        var today = urlFetchPacificDate_();
+        var cutoffDate = new Date(today + 'T00:00:00Z');
+        cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 13);
+        var cutoff = cutoffDate.toISOString().slice(0, 10);
+        Object.keys(props.getProperties()).forEach(function (k) {
+          var m = k.match(/^urlfetch_count_(\d{4}-\d{2}-\d{2})$/);
+          if (m && m[1] < cutoff) props.deleteProperty(k);
+        });
+      }
+    } catch (e) { /* cleanup is best-effort */ }
+  } catch (e) {
+    // Keep whatever is still pending; retry on a later flush, but not
+    // on every fetch in between.
+    urlFetchPendingSince_ = Date.now();
+  }
+}
 export function recordUrlFetch_(count) {
   try {
     var n = Math.floor(Number(count == null ? 1 : count));
     if (!isFinite(n) || n <= 0) return;
-    var props = PropertiesService.getScriptProperties();
-    var today = urlFetchPacificDate_();
-    var key = 'urlfetch_count_' + today;
-    var current = parseInt(props.getProperty(key), 10);
-    props.setProperty(key, String((isFinite(current) && current > 0 ? current : 0) + n));
-    if (props.getProperties && props.deleteProperty) {
-      var cutoffDate = new Date(today + 'T00:00:00Z');
-      cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 13);
-      var cutoff = cutoffDate.toISOString().slice(0, 10);
-      Object.keys(props.getProperties()).forEach(function (k) {
-        var m = k.match(/^urlfetch_count_(\d{4}-\d{2}-\d{2})$/);
-        if (m && m[1] < cutoff) props.deleteProperty(k);
-      });
+    var now = Date.now();
+    if (urlFetchPendingTotal_ <= 0) urlFetchPendingSince_ = now;
+    var day = urlFetchPacificDate_();
+    urlFetchPending_[day] = (urlFetchPending_[day] || 0) + n;
+    urlFetchPendingTotal_ += n;
+    if (urlFetchPendingTotal_ >= 50 || now - urlFetchPendingSince_ >= 10000) {
+      flushUrlFetchCount_();
     }
   } catch (e) { /* metering only */ }
 }
@@ -79,6 +115,7 @@ export function meteredFetchAll_(requests) {
   return UrlFetchApp.fetchAll(requests);
 }
 export function urlFetchStats_() {
+  flushUrlFetchCount_();
   var counts = {};
   try {
     var all = PropertiesService.getScriptProperties().getProperties();
@@ -87,14 +124,10 @@ export function urlFetchStats_() {
       if (m) counts[m[1]] = parseInt(all[k], 10) || 0;
     });
   } catch (e) { /* empty */ }
+  // Anything still pending could not be flushed; count it in memory
+  // so the readout is not short by that much.
+  Object.keys(urlFetchPending_).forEach(function (day) {
+    counts[day] = (counts[day] || 0) + urlFetchPending_[day];
+  });
   return counts;
-}
-export function urlFetchStatsResponse_(e) {
-  var action = e && e.parameter && e.parameter.action;
-  if (!action && e && e.postData && e.postData.contents) {
-    try { action = JSON.parse(e.postData.contents).action; } catch (err) { /* ignore */ }
-  }
-  if (action !== 'urlfetch_stats') return null;
-  return ContentService.createTextOutput(JSON.stringify({ ok: true, counts: urlFetchStats_() }))
-    .setMimeType(ContentService.MimeType.JSON);
 }
