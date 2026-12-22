@@ -60,6 +60,11 @@ This project uses Node.js and npm for local testing and building.
 
 ## Script properties
 
+- `URLFETCH_STATS_TOKEN`: dedicated stats-only token for
+  `action=urlfetch_stats` (POST `token` field). It opens nothing
+  else and fails closed while unset; owner session / ID-token auth
+  keeps working. The value is never committed; set it per project
+  (staging and production) after merge/deploy.
 - `ROOM_USER_ID`: Rakuten ROOM user ID. `crawlRoom` fetches
   collections and collects directly from the Rakuten ROOM API
   (`https://room.rakuten.co.jp/api/...`). The value is not in this

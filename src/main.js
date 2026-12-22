@@ -9,6 +9,7 @@ import {
   updateItem_,
 } from './admin.js';
 import {
+  hasUrlFetchStatsToken_,
   issueOwnerSession_,
   issueShareSession_,
   requireOwnerAuth_,
@@ -114,13 +115,16 @@ function doPost_(e) {
   // Google ID token, or the owner session from it); a share token
   // cannot mint more share tokens.
   // The UrlFetch meter readout sits behind owner proof (the Google
-  // ID token, or the owner session from it) like issue_share below;
-  // it is not served unauthenticated or to a share token.
+  // ID token, or the owner session from it) like issue_share below,
+  // or the dedicated stats-only token; it is not served
+  // unauthenticated or to a share token.
   if (body.action === 'urlfetch_stats') {
-    try {
-      requireOwnerAuth_(body);
-    } catch (err) {
-      return authError_(err);
+    if (!hasUrlFetchStatsToken_(body.token)) {
+      try {
+        requireOwnerAuth_(body);
+      } catch (err) {
+        return authError_(err);
+      }
     }
     return jsonOut_({ ok: true, counts: urlFetchStats_() });
   }

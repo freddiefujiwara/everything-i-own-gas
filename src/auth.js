@@ -193,4 +193,23 @@ const requireOwnerAuth_ = body => {
   verifyIdToken_(body.idToken);
 };
 
-export { issueOwnerSession_, issueShareSession_, requireOwnerAuth_, revokeOwnerSession_, revokeShareSession_, validateOwnerToken_, validateShareToken_, verifyIdToken_ };
+// The UrlFetch counts also have a dedicated stats-only token
+// (URLFETCH_STATS_TOKEN script property, same pattern as ai-gas):
+// a collector holding only that token can read
+// action=urlfetch_stats without a live owner session / ID token,
+// and the token opens nothing else. It fails closed while the
+// property is unset; owner authentication keeps working as before.
+const hasUrlFetchStatsToken_ = token => {
+  const expected = scriptProperty_('URLFETCH_STATS_TOKEN') || '';
+  if (typeof token !== 'string' || !token || !expected) {
+    return false;
+  }
+  let diff = token.length ^ expected.length;
+  const length = Math.max(token.length, expected.length);
+  for (let i = 0; i < length; i += 1) {
+    diff |= token.charCodeAt(i % token.length) ^ expected.charCodeAt(i % expected.length);
+  }
+  return diff === 0;
+};
+
+export { hasUrlFetchStatsToken_, issueOwnerSession_, issueShareSession_, requireOwnerAuth_, revokeOwnerSession_, revokeShareSession_, validateOwnerToken_, validateShareToken_, verifyIdToken_ };
