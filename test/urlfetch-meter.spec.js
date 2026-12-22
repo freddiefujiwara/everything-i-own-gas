@@ -198,6 +198,29 @@ describe("urlfetch_stats authentication", () => {
     expect(store["urlfetch_count_2026-12-21"]).toBe("2");
   });
 
+  it("serves urlfetch_stats behind the dedicated URLFETCH_STATS_TOKEN only", () => {
+    store.URLFETCH_STATS_TOKEN = "dummy-stats-token";
+    store["urlfetch_count_2026-12-21"] = "7";
+    expect(post({ action: "urlfetch_stats", token: "dummy-stats-token" }))
+      .toEqual({ ok: true, counts: { "2026-12-21": 7 } });
+    // Wrong, empty, and non-string tokens fall through to owner auth.
+    expect(post({ action: "urlfetch_stats", token: "wrong-stats-token" }).ok).toBe(false);
+    expect(post({ action: "urlfetch_stats", token: "short" }).ok).toBe(false);
+    expect(post({ action: "urlfetch_stats", token: "" }).ok).toBe(false);
+    expect(post({ action: "urlfetch_stats", token: 123 }).ok).toBe(false);
+    // The stats token opens nothing else.
+    expect(post({ action: "issue_share", token: "dummy-stats-token" }).ok).toBe(false);
+    expect(post({ action: "list_items", sheet: "workman", token: "dummy-stats-token" }).ok)
+      .toBe(false);
+  });
+
+  it("fails closed for the stats token while URLFETCH_STATS_TOKEN is unset", () => {
+    store["urlfetch_count_2026-12-21"] = "7";
+    const res = post({ action: "urlfetch_stats", token: "dummy-stats-token" });
+    expect(res.ok).toBe(false);
+    expect(res.counts).toBeUndefined();
+  });
+
   it("doPost exit discards <20 pending and flushes 20 or more", () => {
     meteredFetch_("https://example.com/");
     const res = doPost({ postData: { contents: "not json" } });
