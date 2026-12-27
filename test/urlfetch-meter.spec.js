@@ -1,8 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { flushUrlFetchCount_, flushUrlFetchCountAtExit_, meteredFetch_, meteredFetchAll_, recordUrlFetch_ } from "../src/common.js";
 import { doPost } from "../src/main.js";
 
 // Dummy values only.
+
+// A throwaway RSA key stands in for Google's signing key: tests mint
+// real RS256 ID tokens and seed the public half as the JWKS script
+// property, exactly like production after a key fetch. Dummy only.
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const TEST_KID = "test-key-1";
+const TEST_JWK = { ...publicKey.export({ format: "jwk" }), kid: TEST_KID, alg: "RS256", use: "sig" };
+const TEST_JWKS = JSON.stringify({ keys: [TEST_JWK] });
+const base64Url = (value) => Buffer.from(
+  typeof value === "string" ? value : JSON.stringify(value), "utf8",
+).toString("base64url");
+const makeIdToken = (claims = {}, header = {}) => {
+  const now = Math.floor(Date.now() / 1000);
+  const signingInput = [
+    base64Url({ alg: "RS256", typ: "JWT", kid: TEST_KID, ...header }),
+    base64Url({
+      iss: "https://accounts.google.com",
+      aud: "client-123",
+      sub: "subject-1",
+      email: "owner@example.com",
+      email_verified: true,
+      iat: now,
+      exp: now + 3600,
+      ...claims,
+    }),
+  ].join(".");
+  const signature = sign("sha256", Buffer.from(signingInput, "utf8"), privateKey)
+    .toString("base64url");
+  return signingInput + "." + signature;
+};
+const validIdToken = () => makeIdToken();
+const tamperedIdToken = () => {
+  const [header, , signature] = makeIdToken().split(".");
+  const now = Math.floor(Date.now() / 1000);
+  return [header, base64Url({
+    iss: "https://accounts.google.com", aud: "client-123",
+    email: "owner@example.com", email_verified: true, iat: now, exp: now + 3600,
+  }), signature].join(".");
+};
 let store;
 let setProperty;
 let outputs;
@@ -14,6 +54,7 @@ beforeEach(() => {
   store = {
     AVAILABLE_GMAILS: "owner@example.com",
     GOOGLE_OAUTH_CLIENT_ID: "client-123",
+    GOOGLE_JWKS_JSON: TEST_JWKS,
   };
   setProperty = vi.fn((k, v) => { store[k] = v; });
   globalThis.PropertiesService = {
@@ -24,17 +65,20 @@ beforeEach(() => {
       deleteProperty: (k) => { delete store[k]; },
     }),
   };
-  delete globalThis.Utilities; // exercise the Intl fallback
+  // No formatDate: exercises the Intl fallback for Pacific dates.
+  // computeDigest is the real SHA-256 ID-token verification needs.
+  globalThis.Utilities = {
+    DigestAlgorithm: { SHA_256: "SHA_256" },
+    Charset: { UTF_8: "UTF_8" },
+    computeDigest: (algo, input) =>
+      [...createHash("sha256").update(String(input), "utf8").digest()]
+        .map((byte) => (byte > 127 ? byte - 256 : byte)),
+    getUuid: () => "00000000-0000-4000-8000-000000000001",
+  };
   globalThis.UrlFetchApp = {
     fetch: vi.fn(() => ({
       getResponseCode: () => 200,
-      getContentText: () => JSON.stringify({
-        iss: "https://accounts.google.com",
-        aud: "client-123",
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        email_verified: "true",
-        email: "owner@example.com",
-      }),
+      getContentText: () => "{}",
     })),
     fetchAll: vi.fn((reqs) => reqs.map(() => ({}))),
   };
@@ -58,6 +102,7 @@ beforeEach(() => {
   store = {
     AVAILABLE_GMAILS: "owner@example.com",
     GOOGLE_OAUTH_CLIENT_ID: "client-123",
+    GOOGLE_JWKS_JSON: TEST_JWKS,
   };
   setProperty.mockClear();
 });
@@ -188,14 +233,15 @@ describe("urlfetch_stats authentication", () => {
   it("serves counts behind owner proof, flushing pending first", () => {
     store["urlfetch_count_2026-12-20"] = "4";
     meteredFetch_("https://example.com/");
-    // The ID-token verification itself is one metered fetch, so the
-    // readout (which flushes first) sees 1 buffered + 1 verification.
-    const res = post({ action: "urlfetch_stats", idToken: "dummy-id-token" });
+    // ID-token verification is local (no UrlFetch), so the readout
+    // sees only the 1 buffered fetch.
+    const res = post({ action: "urlfetch_stats", idToken: validIdToken() });
     expect(res).toEqual({
       ok: true,
-      counts: { "2026-12-20": 4, "2026-12-21": 2 },
+      counts: { "2026-12-20": 4, "2026-12-21": 1 },
     });
-    expect(store["urlfetch_count_2026-12-21"]).toBe("2");
+    expect(store["urlfetch_count_2026-12-21"]).toBe("1");
+    expect(globalThis.UrlFetchApp.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("serves urlfetch_stats behind the dedicated URLFETCH_STATS_TOKEN only", () => {

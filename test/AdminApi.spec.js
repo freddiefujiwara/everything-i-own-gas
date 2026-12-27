@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { normalizeItemRow_, readAdminItems_ } from "../src/admin.js";
 import {
   issueOwnerSession_,
@@ -78,18 +79,48 @@ const makeSheet = (rows, formulas) => {
 let sheets;
 let spreadsheet;
 let outputs;
-let tokenPayload;
-let tokenHttpCode;
+let scriptProperties;
 let cacheRemoveAll;
 let uuidCounter;
 
-const validPayload = () => ({
-  iss: "https://accounts.google.com",
-  aud: "client-123",
-  exp: Math.floor(Date.now() / 1000) + 3600,
-  email_verified: "true",
-  email: "owner@example.com",
-});
+// A throwaway RSA key stands in for Google's signing key: tests mint
+// real RS256 ID tokens and seed the public half as the JWKS script
+// property, exactly like production after a key fetch. Dummy only.
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const TEST_KID = "test-key-1";
+const TEST_JWK = { ...publicKey.export({ format: "jwk" }), kid: TEST_KID, alg: "RS256", use: "sig" };
+const TEST_JWKS = JSON.stringify({ keys: [TEST_JWK] });
+const base64Url = (value) => Buffer.from(
+  typeof value === "string" ? value : JSON.stringify(value), "utf8",
+).toString("base64url");
+const makeIdToken = (claims = {}, header = {}) => {
+  const now = Math.floor(Date.now() / 1000);
+  const signingInput = [
+    base64Url({ alg: "RS256", typ: "JWT", kid: TEST_KID, ...header }),
+    base64Url({
+      iss: "https://accounts.google.com",
+      aud: "client-123",
+      sub: "subject-1",
+      email: "owner@example.com",
+      email_verified: true,
+      iat: now,
+      exp: now + 3600,
+      ...claims,
+    }),
+  ].join(".");
+  const signature = sign("sha256", Buffer.from(signingInput, "utf8"), privateKey)
+    .toString("base64url");
+  return signingInput + "." + signature;
+};
+const validIdToken = () => makeIdToken();
+const tamperedIdToken = () => {
+  const [header, , signature] = makeIdToken().split(".");
+  const now = Math.floor(Date.now() / 1000);
+  return [header, base64Url({
+    iss: "https://accounts.google.com", aud: "client-123",
+    email: "owner@example.com", email_verified: true, iat: now, exp: now + 3600,
+  }), signature].join(".");
+};
 
 const post = (body) =>
   doPost({ postData: { contents: typeof body === "string" ? body : JSON.stringify(body) } });
@@ -117,8 +148,12 @@ beforeEach(() => {
     }),
   };
   outputs = [];
-  tokenPayload = validPayload();
-  tokenHttpCode = 200;
+  scriptProperties = {
+    AVAILABLE_GMAILS: "owner@example.com, second@example.com",
+    GOOGLE_OAUTH_CLIENT_ID: "client-123",
+    GOOGLE_JWKS_JSON: TEST_JWKS,
+    DATA_BASE_URL: "http://home-api.example",
+  };
   cacheRemoveAll = vi.fn();
   uuidCounter = 0;
 
@@ -139,29 +174,26 @@ beforeEach(() => {
     MimeType: { JSON: "JSON", JAVASCRIPT: "JAVASCRIPT" },
   };
   global.UrlFetchApp = {
-    fetch: vi.fn(() => ({
-      getResponseCode: () => tokenHttpCode,
-      getContentText: () => JSON.stringify(tokenPayload),
-    })),
+    // Known-kid verification is local; any fetch is a JWKS refresh.
+    fetch: vi.fn(() => {
+      throw new Error("UrlFetch must not be called");
+    }),
   };
   global.PropertiesService = {
     getScriptProperties: vi.fn(() => ({
-      getProperty: vi.fn(
-        (name) =>
-          ({
-            AVAILABLE_GMAILS: "owner@example.com, second@example.com",
-            GOOGLE_OAUTH_CLIENT_ID: "client-123",
-            DATA_BASE_URL: "http://home-api.example",
-          })[name] || null
-      ),
+      getProperty: vi.fn((name) => scriptProperties[name] ?? null),
+      setProperty: vi.fn((name, value) => {
+        scriptProperties[name] = String(value);
+      }),
     })),
   };
   global.Utilities = {
     DigestAlgorithm: { SHA_256: "SHA_256" },
-    computeDigest: vi.fn((algo, input) => {
-      const s = String(input);
-      return Array.from({ length: 32 }, (_, i) => s.charCodeAt(i % s.length) || 0);
-    }),
+    Charset: { UTF_8: "UTF_8" },
+    computeDigest: vi.fn((algo, input) =>
+      [...createHash("sha256").update(String(input), "utf8").digest()]
+        .map((byte) => (byte > 127 ? byte - 256 : byte))
+    ),
     getUuid: vi.fn(
       () => `00000000-0000-4000-8000-${String(++uuidCounter).padStart(12, "0")}`
     ),
@@ -188,49 +220,72 @@ describe("doPost body parsing and auth", () => {
     expect(lastJson()).toMatchObject({ ok: false, status: 401, error: "missing id token" });
   });
 
-  it("rejects a token the verifier endpoint refuses", () => {
-    tokenHttpCode = 400;
+  it("rejects a malformed token", () => {
     post({ action: "list_items", sheet: "workman", idToken: "bad" });
     expect(lastJson()).toMatchObject({ ok: false, status: 401, error: "token verification failed" });
   });
 
   it("rejects a token for another audience", () => {
-    tokenPayload = { ...validPayload(), aud: "someone-else" };
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: makeIdToken({ aud: "someone-else" }) });
     expect(lastJson()).toMatchObject({ ok: false, error: "invalid aud" });
   });
 
   it("rejects an expired token", () => {
-    tokenPayload = { ...validPayload(), exp: Math.floor(Date.now() / 1000) - 10 };
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: makeIdToken({ exp: Math.floor(Date.now() / 1000) - 3600 }) });
     expect(lastJson()).toMatchObject({ ok: false, error: "token expired" });
   });
 
   it("rejects an unverified email", () => {
-    tokenPayload = { ...validPayload(), email_verified: false };
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: makeIdToken({ email_verified: false }) });
     expect(lastJson()).toMatchObject({ ok: false, error: "email not verified" });
   });
 
   it("rejects a valid token for a non-allowlisted email with 403", () => {
-    tokenPayload = { ...validPayload(), email: "stranger@example.com" };
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: makeIdToken({ email: "stranger@example.com" }) });
     expect(lastJson()).toMatchObject({ ok: false, status: 403, error: "forbidden email" });
   });
 
   it("rejects an unknown action for an authorized owner", () => {
-    post({ action: "nuke", idToken: "x" });
+    post({ action: "nuke", idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "unknown action" });
   });
 
-  it("verifyIdToken_ returns the allowlisted email", () => {
-    expect(verifyIdToken_("token")).toBe("owner@example.com");
+  it("verifyIdToken_ returns the allowlisted email with no UrlFetch", () => {
+    expect(verifyIdToken_(validIdToken())).toBe("owner@example.com");
+    expect(global.UrlFetchApp.fetch).not.toHaveBeenCalled();
+  });
+
+  it("verifyIdToken_ rejects bad iss/nbf/iat/email and missing client ID", () => {
+    const now = Math.floor(Date.now() / 1000);
+    expect(() => verifyIdToken_(makeIdToken({ iss: "https://example.com" })))
+      .toThrow("invalid iss");
+    expect(() => verifyIdToken_(makeIdToken({ nbf: now + 3600 })))
+      .toThrow("token verification failed");
+    expect(() => verifyIdToken_(makeIdToken({ iat: now + 3600 })))
+      .toThrow("token verification failed");
+    expect(() => verifyIdToken_(makeIdToken({ email: "" })))
+      .toThrow("missing email");
+    // Embedded snapshot kid: found locally, signature still checked.
+    delete scriptProperties.GOOGLE_JWKS_JSON;
+    expect(() => verifyIdToken_(makeIdToken({}, { kid: "943a3a5d7d919625a454e489b75c29adab57acba" })))
+      .toThrow("token verification failed");
+    expect(global.UrlFetchApp.fetch).not.toHaveBeenCalled();
+    scriptProperties.GOOGLE_JWKS_JSON = TEST_JWKS;
+    delete scriptProperties.GOOGLE_OAUTH_CLIENT_ID;
+    expect(() => verifyIdToken_(validIdToken()))
+      .toThrow("missing GOOGLE_OAUTH_CLIENT_ID");
+  });
+
+  it("verifyIdToken_ rejects a tampered token", () => {
+    expect(() => verifyIdToken_(tamperedIdToken()))
+      .toThrow("token verification failed");
+    expect(global.UrlFetchApp.fetch).not.toHaveBeenCalled();
   });
 });
 
 describe("item CRUD", () => {
   it("lists items with their sheet row numbers", () => {
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: validIdToken() });
     const res = lastJson();
     expect(res.ok).toBe(true);
     expect(res.items).toEqual([
@@ -240,12 +295,12 @@ describe("item CRUD", () => {
   });
 
   it("refuses to create on the room sheet (owned by the ROOM sync)", () => {
-    post({ action: "create_item", sheet: "room", item: { title: "x" }, idToken: "x" });
+    post({ action: "create_item", sheet: "room", item: { title: "x" }, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "sheet is not editable: room" });
   });
 
   it("refuses a sheet that is not an item sheet", () => {
-    post({ action: "create_item", sheet: "summary", item: { title: "x" }, idToken: "x" });
+    post({ action: "create_item", sheet: "summary", item: { title: "x" }, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "sheet is not editable: summary" });
   });
 
@@ -254,7 +309,7 @@ describe("item CRUD", () => {
       action: "create_item",
       sheet: "variety",
       item: { title: "New", price: "2500", unit: "3", genre: "G" },
-      idToken: "x",
+      idToken: validIdToken(),
     });
     expect(lastJson()).toEqual({ ok: true, row: 2 });
     expect(sheets.variety.state.rows[1]).toEqual(["New", "", "", 2500, 3, "G", "", ""]);
@@ -267,21 +322,21 @@ describe("item CRUD", () => {
       sheet: "workman",
       row: 3,
       item: { title: "Item B2", price: 700, unit: 1, genre: "GenreB", comment: "c" },
-      idToken: "x",
+      idToken: validIdToken(),
     });
     expect(lastJson()).toEqual({ ok: true, row: 3 });
     expect(sheets.workman.state.rows[2]).toEqual(["Item B2", "", "", 700, 1, "GenreB", "c", ""]);
   });
 
   it("rejects updates to the header row and beyond the last row", () => {
-    post({ action: "update_item", sheet: "workman", row: 1, item: {}, idToken: "x" });
+    post({ action: "update_item", sheet: "workman", row: 1, item: {}, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "row out of range: 1" });
-    post({ action: "delete_item", sheet: "workman", row: 99, idToken: "x" });
+    post({ action: "delete_item", sheet: "workman", row: 99, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "row out of range: 99" });
   });
 
   it("deletes a row so later rows shift up", () => {
-    post({ action: "delete_item", sheet: "workman", row: 2, idToken: "x" });
+    post({ action: "delete_item", sheet: "workman", row: 2, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 2 });
     expect(sheets.workman.state.rows).toHaveLength(2);
     expect(readAdminItems_("workman")[0]).toMatchObject({ row: 2, title: "Item B" });
@@ -297,24 +352,24 @@ describe("item CRUD", () => {
 
 describe("tidy-up flags", () => {
   it("sets and clears an item flag in the H column", () => {
-    post({ action: "set_flag", sheet: "workman", row: 2, flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "workman", row: 2, flagged: true, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 2, flag: "整理対象" });
     expect(sheets.workman.state.rows[1][7]).toBe("整理対象");
-    post({ action: "list_items", sheet: "workman", idToken: "x" });
+    post({ action: "list_items", sheet: "workman", idToken: validIdToken() });
     expect(lastJson().items[0].flag).toBe("整理対象");
-    post({ action: "set_flag", sheet: "workman", row: 2, flagged: false, idToken: "x" });
+    post({ action: "set_flag", sheet: "workman", row: 2, flagged: false, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 2, flag: "" });
     expect(sheets.workman.state.rows[1][7]).toBe("");
   });
 
   it("keeps the flag when an item is edited without one", () => {
-    post({ action: "set_flag", sheet: "workman", row: 2, flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "workman", row: 2, flagged: true, idToken: validIdToken() });
     post({
       action: "update_item",
       sheet: "workman",
       row: 2,
       item: { title: "Item A+", price: 1200, unit: 2, genre: "GenreA", comment: "note A" },
-      idToken: "x",
+      idToken: validIdToken(),
     });
     expect(lastJson()).toEqual({ ok: true, row: 2 });
     expect(sheets.workman.state.rows[1][7]).toBe("整理対象");
@@ -326,24 +381,24 @@ describe("tidy-up flags", () => {
       ["Lamp", "l.jpg", "https://room.rakuten.co.jp/freddiefujiwara/111", 3000, 1, "家電にまつわる物", ""],
       ["Bag", "", "https://room.rakuten.co.jp/freddiefujiwara/222", 500, 1, "暮らしにまつわる物", ""],
     ]);
-    post({ action: "list_items", sheet: "room", idToken: "x" });
+    post({ action: "list_items", sheet: "room", idToken: validIdToken() });
     let res = lastJson();
     expect(res.ok).toBe(true);
     expect(res.items.map((i) => i.flag)).toEqual(["", ""]);
 
-    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: true, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, url: "https://room.rakuten.co.jp/freddiefujiwara/111", flag: "整理対象" });
     expect(sheets.flags.state.rows).toEqual([["url"], ["https://room.rakuten.co.jp/freddiefujiwara/111"]]);
 
     // flagging twice does not duplicate the row
-    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: true, idToken: validIdToken() });
     expect(sheets.flags.state.rows).toHaveLength(2);
 
-    post({ action: "list_items", sheet: "room", idToken: "x" });
+    post({ action: "list_items", sheet: "room", idToken: validIdToken() });
     res = lastJson();
     expect(res.items.map((i) => i.flag)).toEqual(["整理対象", ""]);
 
-    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: false, idToken: "x" });
+    post({ action: "set_flag", sheet: "room", url: "https://room.rakuten.co.jp/freddiefujiwara/111", flagged: false, idToken: validIdToken() });
     expect(lastJson().flag).toBe("");
     expect(sheets.flags.state.rows).toEqual([["url"]]);
   });
@@ -354,7 +409,7 @@ describe("tidy-up flags", () => {
       ["Lamp", "l.jpg", "https://item.rakuten.co.jp/shop/lamp/", 3000, 1, "家電にまつわる物", "", "https://room.rakuten.co.jp/freddiefujiwara/111"],
       ["Bag", "", "https://item.rakuten.co.jp/shop/bag/", 500, 1, "暮らしにまつわる物", ""],
     ]);
-    post({ action: "list_items", sheet: "room", idToken: "x" });
+    post({ action: "list_items", sheet: "room", idToken: validIdToken() });
     const res = lastJson();
     expect(res.ok).toBe(true);
     expect(res.items.map((i) => i.room_url)).toEqual([
@@ -364,7 +419,7 @@ describe("tidy-up flags", () => {
   });
 
   it("refuses to flag a room item without a URL", () => {
-    post({ action: "set_flag", sheet: "room", url: "", flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "room", url: "", flagged: true, idToken: validIdToken() });
     expect(lastJson().ok).toBe(false);
     expect(lastJson().error).toContain("url is required");
   });
@@ -372,7 +427,7 @@ describe("tidy-up flags", () => {
 
 describe("share sessions", () => {
   it("issues a token, accepts it for CRUD, then revokes it", () => {
-    post({ action: "issue_share", idToken: "x" });
+    post({ action: "issue_share", idToken: validIdToken() });
     const issued = lastJson();
     expect(issued.ok).toBe(true);
     expect(issued.share_token).toHaveLength(64);
@@ -384,7 +439,7 @@ describe("share sessions", () => {
     expect(listed._share.expires_at).toBe(issued.expires_at);
     expect(listed.items[0]).toMatchObject({ title: "Item C" });
 
-    post({ action: "revoke_share", idToken: "x" });
+    post({ action: "revoke_share", idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, revoked: true });
 
     post({ action: "list_items", sheet: "others", share_token: issued.share_token });
@@ -422,7 +477,7 @@ describe("share sessions", () => {
 
 describe("owner sessions", () => {
   const exchange = () => {
-    post({ action: "exchange_session", idToken: "x" });
+    post({ action: "exchange_session", idToken: validIdToken() });
     return lastJson();
   };
 
@@ -437,7 +492,6 @@ describe("owner sessions", () => {
   });
 
   it("rejects the exchange when the ID token is invalid", () => {
-    tokenHttpCode = 400;
     post({ action: "exchange_session", idToken: "bad" });
     expect(lastJson().ok).toBe(false);
   });
@@ -484,7 +538,7 @@ describe("owner sessions", () => {
 
 describe("list_genres", () => {
   it("collects distinct genres across the item sheets in first-appearance order", () => {
-    post({ action: "list_genres", idToken: "x" });
+    post({ action: "list_genres", idToken: validIdToken() });
     const res = lastJson();
     expect(res.ok).toBe(true);
     expect(res.genres).toEqual(["GenreR", "GenreA", "GenreC", "サブスクリプション"]);
@@ -501,7 +555,7 @@ describe("subscriptions admin (unified item sheet)", () => {
   });
 
   it("lists subscriptions as items", () => {
-    post({ action: "list_items", sheet: "subscriptions", idToken: "x" });
+    post({ action: "list_items", sheet: "subscriptions", idToken: validIdToken() });
     const res = lastJson();
     expect(res.ok).toBe(true);
     expect(res.items).toHaveLength(2);
@@ -509,57 +563,63 @@ describe("subscriptions admin (unified item sheet)", () => {
   });
 
   it("creates, updates and deletes rows like any item sheet", () => {
-    post({ action: "create_item", sheet: "subscriptions", item: { title: "New", price: 12000, unit: 1, genre: "サブスクリプション", comment: "p", url: "https://x.example" }, idToken: "x" });
+    post({ action: "create_item", sheet: "subscriptions", item: { title: "New", price: 12000, unit: 1, genre: "サブスクリプション", comment: "p", url: "https://x.example" }, idToken: validIdToken() });
     expect(lastJson()).toMatchObject({ ok: true, row: 4 });
     expect(sheets.subscriptions.state.rows[3]).toEqual(["New", "", "https://x.example", 12000, 1, "サブスクリプション", "p", ""]);
-    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 31200, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: "x" });
+    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 31200, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 3 });
     expect(sheets.subscriptions.state.rows[2][3]).toBe(31200);
-    post({ action: "delete_item", sheet: "subscriptions", row: 2, idToken: "x" });
+    post({ action: "delete_item", sheet: "subscriptions", row: 2, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 2 });
     expect(sheets.subscriptions.state.rows.map((r) => r[0])).toEqual(["title", "DAZN", "New"]);
   });
 
   it("sets and clears a flag in the H column, and lists it", () => {
-    post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: true, idToken: "x" });
+    post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: true, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 2, flag: "整理対象" });
     expect(sheets.subscriptions.state.rows[1][7]).toBe("整理対象");
-    post({ action: "list_items", sheet: "subscriptions", idToken: "x" });
+    post({ action: "list_items", sheet: "subscriptions", idToken: validIdToken() });
     expect(lastJson().items[0].flag).toBe("整理対象");
-    post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: false, idToken: "x" });
+    post({ action: "set_flag", sheet: "subscriptions", row: 2, flagged: false, idToken: validIdToken() });
     expect(sheets.subscriptions.state.rows[1][7]).toBe("");
   });
 
   it("keeps the flag when a subscription is edited without one", () => {
-    post({ action: "set_flag", sheet: "subscriptions", row: 3, flagged: true, idToken: "x" });
-    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 27600, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: "x" });
+    post({ action: "set_flag", sheet: "subscriptions", row: 3, flagged: true, idToken: validIdToken() });
+    post({ action: "update_item", sheet: "subscriptions", row: 3, item: { title: "DAZN", price: 27600, unit: 1, genre: "サブスクリプション", comment: "baseball", url: "https://www.dazn.com/" }, idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: true, row: 3 });
     expect(sheets.subscriptions.state.rows[2][7]).toBe("整理対象");
   });
 });
 
 describe("resilience of the auth and share plumbing", () => {
-  it("retries the tokeninfo fetch once after a transport failure", () => {
-    const okResponse = {
-      getResponseCode: () => 200,
-      getContentText: () => JSON.stringify(validPayload()),
-    };
-    global.UrlFetchApp.fetch = vi
-      .fn()
-      .mockImplementationOnce(() => {
-        throw new Error("DNS error");
-      })
-      .mockImplementation(() => okResponse);
-    expect(verifyIdToken_("token")).toBe("owner@example.com");
-    expect(global.UrlFetchApp.fetch).toHaveBeenCalledTimes(2);
+  it("fetches and caches the JWKS once for an unknown kid, then stays local", () => {
+    delete scriptProperties.GOOGLE_JWKS_JSON;
+    global.UrlFetchApp.fetch = vi.fn((url) => {
+      expect(url).toBe("https://www.googleapis.com/oauth2/v3/certs");
+      return { getResponseCode: () => 200, getContentText: () => TEST_JWKS };
+    });
+    expect(verifyIdToken_(validIdToken())).toBe("owner@example.com");
+    expect(global.UrlFetchApp.fetch).toHaveBeenCalledTimes(1);
+    expect(scriptProperties.GOOGLE_JWKS_JSON).toBe(TEST_JWKS);
+    expect(verifyIdToken_(validIdToken())).toBe("owner@example.com");
+    expect(global.UrlFetchApp.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("gives up when the tokeninfo fetch keeps failing", () => {
+  it("fails closed for an unknown kid when the JWKS fetch fails", () => {
+    delete scriptProperties.GOOGLE_JWKS_JSON;
     global.UrlFetchApp.fetch = vi.fn(() => {
-      throw new Error("DNS error");
+      throw new Error("urlfetch quota exhausted");
     });
-    expect(() => verifyIdToken_("token")).toThrow("DNS error");
-    expect(global.UrlFetchApp.fetch).toHaveBeenCalledTimes(2);
+    expect(() => verifyIdToken_(validIdToken()))
+      .toThrow("token verification failed");
+    global.UrlFetchApp.fetch = vi.fn(() => ({
+      getResponseCode: () => 500,
+      getContentText: () => "error",
+    }));
+    expect(() => verifyIdToken_(validIdToken()))
+      .toThrow("token verification failed");
+    expect(scriptProperties.GOOGLE_JWKS_JSON).toBeUndefined();
   });
 
   it("answers JSON when share validation hits a backend error", () => {
@@ -578,7 +638,7 @@ describe("resilience of the auth and share plumbing", () => {
         throw new Error("backend error");
       }),
     };
-    post({ action: "issue_share", idToken: "x" });
+    post({ action: "issue_share", idToken: validIdToken() });
     expect(lastJson()).toEqual({ ok: false, error: "backend error" });
   });
 });
