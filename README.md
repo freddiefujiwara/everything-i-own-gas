@@ -60,6 +60,19 @@ This project uses Node.js and npm for local testing and building.
 
 ## Script properties
 
+- `AVAILABLE_GMAILS`: comma-separated emails allowed to use the
+  admin API.
+- `GOOGLE_OAUTH_CLIENT_ID`: OAuth client ID the Google ID token
+  must target. ID tokens are verified locally (RS256 signature
+  against Google's published keys, plus issuer, audience, expiry,
+  verified email, and the allowlist; no tokeninfo call), so a
+  normal sign-in spends no UrlFetch quota.
+- `GOOGLE_JWKS_JSON` (optional): cached Google signing keys
+  (JWKS, about 1 KB). Without it an embedded snapshot serves;
+  only a token with an unknown `kid` (key rotation) fetches
+  `https://www.googleapis.com/oauth2/v3/certs` once through the
+  metered fetch wrapper and caches the result here, and a failed
+  fetch refuses the sign-in.
 - `URLFETCH_STATS_TOKEN`: dedicated stats-only token for
   `action=urlfetch_stats` (POST `token` field). It opens nothing
   else and fails closed while unset; owner session / ID-token auth
