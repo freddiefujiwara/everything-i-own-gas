@@ -132,25 +132,24 @@ describe("UrlFetch meter buffering", () => {
     expect(store["urlfetch_count_2026-12-21"]).toBe("50");
   });
 
-  it("flushes after 10+ seconds only once 20 are pending", () => {
+  it("flush minimum is 1: flushes after 10+ seconds", () => {
     meteredFetch_("https://example.com/");
     vi.setSystemTime(new Date("2026-12-22T05:00:10+09:00"));
     meteredFetch_("https://example.com/");
-    // 10 seconds elapsed but only 2 pending: no Properties write.
-    expect(store["urlfetch_count_2026-12-21"]).toBeUndefined();
-    expect(setProperty).not.toHaveBeenCalled();
-    recordUrlFetch_(17); // 19 pending, still below the threshold
-    expect(store["urlfetch_count_2026-12-21"]).toBeUndefined();
-    meteredFetch_("https://example.com/"); // 20 pending and 10+ seconds
+    expect(store["urlfetch_count_2026-12-21"]).toBe("2");
+    recordUrlFetch_(17);
+    meteredFetch_("https://example.com/");
+    flushUrlFetchCount_();
     expect(store["urlfetch_count_2026-12-21"]).toBe("20");
   });
 
-  it("discards fewer than 20 pending at exit, flushes 20 or more", () => {
+  it("exit flush writes even a single pending count", () => {
+    flushUrlFetchCountAtExit_();
+    expect(setProperty).not.toHaveBeenCalled();
     meteredFetch_("https://example.com/");
     flushUrlFetchCountAtExit_();
-    expect(store["urlfetch_count_2026-12-21"]).toBeUndefined();
-    expect(setProperty).not.toHaveBeenCalled();
-    recordUrlFetch_(20);
+    expect(store["urlfetch_count_2026-12-21"]).toBe("1");
+    recordUrlFetch_(19);
     flushUrlFetchCountAtExit_();
     expect(store["urlfetch_count_2026-12-21"]).toBe("20");
   });
@@ -267,13 +266,12 @@ describe("urlfetch_stats authentication", () => {
     expect(res.counts).toBeUndefined();
   });
 
-  it("doPost exit discards <20 pending and flushes 20 or more", () => {
+  it("doPost exit records even a single pending count", () => {
     meteredFetch_("https://example.com/");
     const res = doPost({ postData: { contents: "not json" } });
     expect(JSON.parse(res.content).ok).toBe(false);
-    expect(store["urlfetch_count_2026-12-21"]).toBeUndefined();
-    expect(setProperty).not.toHaveBeenCalled();
-    recordUrlFetch_(20);
+    expect(store["urlfetch_count_2026-12-21"]).toBe("1");
+    recordUrlFetch_(19);
     doPost({ postData: { contents: "not json" } });
     expect(store["urlfetch_count_2026-12-21"]).toBe("20");
   });

@@ -138,9 +138,12 @@ export function flushUrlFetchCount_() {
 // fetched once (or a handful of times) touches Properties not at
 // all for metering. Best-effort undercount by design (see above);
 // urlfetch_stats still flushes regardless of the count.
+// Flush minimum is 1 (2026-12-28): with a minimum of 20, small
+// executions dropped their counts, so recorded totals could not
+// explain account-wide UrlFetch quota exhaustion (ai-gas #64).
 export function flushUrlFetchCountAtExit_() {
   try {
-    if (urlFetchPendingTotal_ < 20) {
+    if (urlFetchPendingTotal_ < 1) {
       discardUrlFetchPending_();
       return;
     }
@@ -157,7 +160,7 @@ export function recordUrlFetch_(count) {
     urlFetchPending_[day] = (urlFetchPending_[day] || 0) + n;
     urlFetchPendingTotal_ += n;
     if (urlFetchPendingTotal_ >= 50
-        || (urlFetchPendingTotal_ >= 20 && now - urlFetchPendingSince_ >= 10000)) {
+        || (urlFetchPendingTotal_ >= 1 && now - urlFetchPendingSince_ >= 10000)) {
       flushUrlFetchCount_();
     }
   } catch (e) { /* metering only */ }
